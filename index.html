@@ -51,10 +51,11 @@ const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 let S = JSON.parse(localStorage.getItem('abs') || 'null'), C = S && S.cfg, tab = 'absen', pos = null, deferred = null, timer = null, rows = [];
+const DEV = localStorage.getItem('abs_dev') || (() => { const v = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '' + Math.random()).replace(/[^a-z0-9]/gi, ''); localStorage.setItem('abs_dev', v); return v; })();
 
 async function api(action, d = {}) {
   if (API_URL.startsWith('PASTE')) throw new Error('API_URL belum diisi di index.html');
-  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action, email: S && S.email, pin: S && S.pin, ...d }) });
+  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action, email: S && S.email, pin: S && S.pin, dev: DEV, ...d }) });
   return r.json();
 }
 function toast(m, ok = true) { const t = $('#toast'); t.textContent = m; t.style.background = ok ? '#16a34a' : '#dc2626'; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 4000); }
@@ -71,13 +72,13 @@ async function doLogin() {
     S = { email: $('#em').value.trim(), pin: $('#pn').value.trim() };
     const r = await api('login');
     if (!r.ok) throw new Error(r.msg);
-    S = { ...S, user: r.user, cfg: r.cfg }; C = r.cfg; localStorage.setItem('abs', JSON.stringify(S)); shell();
+    S = { ...S, user: r.user, cfg: r.cfg }; C = r.cfg; localStorage.setItem('abs', JSON.stringify(S)); shell(); if (r.baru) vPin(true);
   } catch (e) { S = null; toast(e.message, false); b.disabled = false; b.textContent = 'Masuk'; }
 }
 function logout() { localStorage.removeItem('abs'); S = null; location.reload(); }
 
 function shell() {
-  $('#app').innerHTML = `<header><div><b>${esc(C.perusahaan)}</b><div style="opacity:.85;font-size:13px">${esc(S.user.nama)} · ${esc(S.user.jabatan)}</div></div><button class="ghost" onclick="logout()">Keluar</button></header>
+  $('#app').innerHTML = `<header><div><b>${esc(C.perusahaan)}</b><div style="opacity:.85;font-size:13px">${esc(S.user.nama)} · ${esc(S.user.jabatan)}</div></div><div><button class="ghost" onclick="vPin()">🔑 PIN</button> <button class="ghost" onclick="logout()">Keluar</button></div></header>
   <main id="v"></main><nav><button data-t="absen" onclick="go('absen')">📍<br>Absen</button><button data-t="dash" onclick="go('dash')">📊<br>Dashboard</button><button data-t="rekap" onclick="go('rekap')">📋<br>Rekap</button></nav>`;
   go(tab);
 }
@@ -94,7 +95,7 @@ function vAbsen() {
   <div class="card"><div class="row"><button class="btn" id="bM" onclick="doAbsen('Masuk')">Absen Masuk</button><button class="btn out" id="bP" onclick="doAbsen('Pulang')">Absen Pulang</button></div>
   <small id="sf">${C.selfie ? 'Foto selfie diminta saat absen.' : ''}</small></div>
   <div class="card"><b>Absensi hari ini</b><div id="td">…</div></div><div id="inst"></div>${vendor()}`;
-  const tick = () => { const n = new Date(); $('#clk').textContent = n.toLocaleTimeString('id-ID', { hour12: false }); $('#dt').textContent = n.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+  const tick = () => { const n = new Date(); $('#clk').textContent = [n.getHours(), n.getMinutes(), n.getSeconds()].map(x => String(x).padStart(2, '0')).join(':'); $('#dt').textContent = n.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
   tick(); timer = setInterval(tick, 1000); upLoc(); loadToday(); showInstall();
 }
 function getLoc() {
@@ -113,7 +114,7 @@ async function upLoc() {
 }
 async function loadToday() {
   try {
-    const r = await api('today'); if (!$('#td')) return;
+    const r = await api('today'); if (!$('#td')) return; if (!r.ok) throw new Error(r.msg);
     $('#td').innerHTML = r.rows.length ? r.rows.map(x => `<div class="li"><span>${x.Jenis}</span><span>${x.Jam}</span><span class="badge ${x.Status === 'Terlambat' ? 'w' : 'ok'}">${x.Status}</span></div>`).join('') : '<small>Belum ada absensi hari ini.</small>';
     const m = r.rows.some(x => x.Jenis === 'Masuk'), p = r.rows.some(x => x.Jenis === 'Pulang');
     $('#bM').disabled = m; $('#bP').disabled = !m || p;
@@ -149,6 +150,24 @@ function showInstall() {
     : `<small class="noprint">Tips: untuk pintasan di layar utama, buka menu browser → "Tambahkan ke layar utama" (iPhone: Bagikan → Add to Home Screen).</small>`;
 }
 
+/* ---------- GANTI PIN ---------- */
+function vPin(baru) {
+  clearInterval(timer); document.querySelectorAll('nav button').forEach(b => b.classList.remove('on'));
+  $('#v').innerHTML = `<div class="card"><b>🔑 Ganti PIN</b>${baru ? '<br><small>Perangkat ini kini terdaftar untuk akun Anda. Ganti PIN awal dari admin dengan PIN baru yang hanya Anda yang tahu.</small>' : ''}<br><br>
+  <label>PIN lama</label><input id="p0" type="password" inputmode="numeric"><label>PIN baru (4-8 angka)</label><input id="p1" type="password" inputmode="numeric" maxlength="8">
+  <label>Ulangi PIN baru</label><input id="p2" type="password" inputmode="numeric" maxlength="8"><button class="btn" style="width:100%" id="bp" onclick="doPin()">Simpan PIN</button></div>${vendor()}`;
+}
+async function doPin() {
+  const b = $('#p1').value.trim();
+  if (!/^\d{4,8}$/.test(b)) return toast('PIN baru harus 4-8 angka', false);
+  if (b !== $('#p2').value.trim()) return toast('Ulangi PIN tidak sama', false);
+  const bt = $('#bp'); bt.disabled = true;
+  try {
+    const r = await api('gantipin', { pinLama: $('#p0').value.trim(), pinBaru: b }); if (!r.ok) throw new Error(r.msg);
+    S.pin = b; localStorage.setItem('abs', JSON.stringify(S)); toast(r.msg); go('absen');
+  } catch (e) { toast(e.message, false); bt.disabled = false; }
+}
+
 /* ---------- DASHBOARD ---------- */
 async function vDash() {
   $('#v').innerHTML = '<div class="card">Memuat…</div>';
@@ -178,13 +197,14 @@ async function loadRekap() {
   $('#rk').textContent = 'Memuat…';
   try {
     const r = await api('rekap', { from: $('#f1').value, to: $('#f2').value, cari: $('#fc') ? $('#fc').value : '' });
-    if (!r.ok) throw new Error(r.msg); rows = r.rows;
-    $('#rk').innerHTML = rows.length ? `<table><tr><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Jenis</th><th>Status</th><th>Jarak</th></tr>${rows.map(x => `<tr><td>${x.Tanggal}</td><td>${x.Jam}</td><td>${esc(x.Nama)}</td><td>${x.Jenis}</td><td>${x.Status}</td><td>${x['Jarak (m)']} m</td></tr>`).join('')}</table>` : '<small>Tidak ada data pada periode ini.</small>';
+    if (!r.ok) throw new Error(r.msg); rows = r.rows; const ad = S.user.role === 'admin', dv = {};
+    rows.forEach(x => { if (x.Perangkat) (dv[x.Perangkat] = dv[x.Perangkat] || new Set()).add(x.Email.toLowerCase()); });
+    $('#rk').innerHTML = rows.length ? `<table><tr><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Jenis</th><th>Status</th><th>Jarak</th>${ad ? '<th>Perangkat</th>' : ''}</tr>${rows.map(x => `<tr><td>${x.Tanggal}</td><td>${x.Jam}</td><td>${esc(x.Nama)}</td><td>${x.Jenis}</td><td>${x.Status}</td><td>${x['Jarak (m)']} m</td>${ad ? `<td>${x.Perangkat || '-'}${dv[x.Perangkat] && dv[x.Perangkat].size > 1 ? ' <span class="badge bad">⚠ &gt;1 akun</span>' : ''}</td>` : ''}</tr>`).join('')}</table>` : '<small>Tidak ada data pada periode ini.</small>';
   } catch (e) { $('#rk').innerHTML = `<span class="badge bad">${esc(e.message)}</span>`; }
 }
 function csv() {
   if (!rows.length) return toast('Tampilkan data dulu', false);
-  const k = Object.keys(rows[0]).filter(x => x !== 'Foto' || S.user.role === 'admin');
+  const k = Object.keys(rows[0]).filter(x => (x !== 'Foto' && x !== 'Perangkat') || S.user.role === 'admin');
   const t = '\ufeff' + [k.join(','), ...rows.map(r => k.map(c => '"' + String(r[c]).replace(/"/g, '""') + '"').join(','))].join('\r\n');
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = `rekap-absensi-${$('#f1').value}_${$('#f2').value}.csv`; a.click();
 }
