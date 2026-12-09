@@ -1,0 +1,194 @@
+<!DOCTYPE html>
+<html lang="id"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#4f46e5"><meta name="apple-mobile-web-app-capable" content="yes">
+<title>Absensi Karyawan</title>
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png"><link rel="apple-touch-icon" href="icon-192.png">
+<style>
+:root{--p:#4f46e5;--p2:#7c3aed;--bg:#f4f5fb;--t:#1e1b4b;--m:#6b7280;--ok:#16a34a;--w:#d97706;--e:#dc2626}
+*{box-sizing:border-box;margin:0}
+body{font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;background:var(--bg);color:var(--t);padding-bottom:84px}
+header{background:linear-gradient(135deg,var(--p),var(--p2));color:#fff;padding:calc(env(safe-area-inset-top) + 16px) 18px 56px;display:flex;justify-content:space-between;align-items:center}
+main{max-width:720px;margin:-40px auto 0;padding:0 14px}
+.card{background:#fff;border-radius:18px;padding:16px;margin-bottom:14px;box-shadow:0 4px 20px #4f46e51f}
+.clock{font-size:44px;font-weight:800;letter-spacing:1px}
+.row{display:flex;gap:10px}.row>*{flex:1}
+button{font:inherit;cursor:pointer}
+.btn{border:0;border-radius:14px;padding:16px;color:#fff;font-weight:700;background:linear-gradient(135deg,var(--p),var(--p2))}
+.btn.out{background:linear-gradient(135deg,#0f766e,#14b8a6)}
+.btn:disabled{opacity:.4;cursor:not-allowed}
+.ghost{background:none;border:1px solid #c7d2fe;color:var(--p);border-radius:10px;padding:6px 12px;margin-top:8px}
+header .ghost{border-color:#ffffff88;color:#fff;margin:0}
+input{width:100%;font:inherit;padding:12px;border:1px solid #d1d5db;border-radius:12px;margin:4px 0 12px}
+label{font-size:13px;color:var(--m)}
+.badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#eef2ff;color:var(--p)}
+.badge.ok{background:#dcfce7;color:var(--ok)}.badge.bad{background:#fee2e2;color:var(--e)}.badge.w{background:#fef3c7;color:var(--w)}
+small{color:var(--m)}
+.li{display:flex;justify-content:space-between;align-items:center;padding:8px 0;border-bottom:1px solid #f1f5f9}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-bottom:14px}
+.stat{background:#fff;border-radius:16px;padding:14px;box-shadow:0 4px 20px #4f46e51f}
+.stat b{display:block;font-size:28px}
+.bars{display:flex;align-items:flex-end;gap:8px;height:110px;margin-top:8px}
+.bars div{flex:1;text-align:center;font-size:11px;color:var(--m)}
+.bars i{display:block;background:linear-gradient(var(--p2),var(--p));border-radius:6px 6px 0 0;min-height:3px;margin-bottom:2px}
+.tw{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:13px;white-space:nowrap}
+th,td{padding:8px;text-align:left;border-bottom:1px solid #eef0f6}th{color:var(--m);font-weight:600}
+nav{position:fixed;bottom:0;left:0;right:0;display:flex;background:#fff;border-top:1px solid #e5e7eb;padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;padding:10px 0;border:0;background:none;color:var(--m);font-size:12px}
+nav button.on{color:var(--p);font-weight:700}
+#toast{position:fixed;left:50%;top:18px;transform:translateX(-50%);padding:12px 18px;border-radius:12px;color:#fff;z-index:9;display:none;max-width:90%;text-align:center}
+.vend{text-align:center;font-size:12px;color:var(--m);padding:8px 0 18px}
+.login{max-width:380px;margin:12vh auto 0;padding:0 16px}
+@media print{header,nav,.noprint,#toast,.vend{display:none!important}main{margin:0}.card{box-shadow:none}}
+</style></head><body>
+<div id="toast"></div><div id="app"></div>
+<script>
+/* ===== KONFIGURASI (wajib diisi) ===== */
+const API_URL = "PASTE_URL_WEB_APP_DI_SINI";   // URL Web app dari Google Apps Script
+const VENDOR = { nama: "Megay Studio", wa: "0819 1596 8790", email: "megi.hidayatullah@gmail.com" }; // kosongkan nama untuk menyembunyikan
+/* ===================================== */
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+let S = JSON.parse(localStorage.getItem('abs') || 'null'), C = S && S.cfg, tab = 'absen', pos = null, deferred = null, timer = null, rows = [];
+
+async function api(action, d = {}) {
+  if (API_URL.startsWith('PASTE')) throw new Error('API_URL belum diisi di index.html');
+  const r = await fetch(API_URL, { method: 'POST', body: JSON.stringify({ action, email: S && S.email, pin: S && S.pin, ...d }) });
+  return r.json();
+}
+function toast(m, ok = true) { const t = $('#toast'); t.textContent = m; t.style.background = ok ? '#16a34a' : '#dc2626'; t.style.display = 'block'; clearTimeout(t._h); t._h = setTimeout(() => t.style.display = 'none', 4000); }
+const vendor = () => VENDOR.nama ? `<div class="vend">Dibuat oleh ${esc(VENDOR.nama)}<br>WA ${esc(VENDOR.wa)} · ${esc(VENDOR.email)}</div>` : '';
+
+function loginView() {
+  $('#app').innerHTML = `<div class="login"><div class="card" style="padding:24px"><h2>📍 Absensi Karyawan</h2><small>Masuk dengan email dan PIN Anda</small><br><br>
+  <label>Email</label><input id="em" type="email" autocomplete="username"><label>PIN</label><input id="pn" type="password" inputmode="numeric" autocomplete="current-password">
+  <button class="btn" style="width:100%" id="lg" onclick="doLogin()">Masuk</button></div>${vendor()}</div>`;
+}
+async function doLogin() {
+  const b = $('#lg'); b.disabled = true; b.textContent = 'Memeriksa…';
+  try {
+    S = { email: $('#em').value.trim(), pin: $('#pn').value.trim() };
+    const r = await api('login');
+    if (!r.ok) throw new Error(r.msg);
+    S = { ...S, user: r.user, cfg: r.cfg }; C = r.cfg; localStorage.setItem('abs', JSON.stringify(S)); shell();
+  } catch (e) { S = null; toast(e.message, false); b.disabled = false; b.textContent = 'Masuk'; }
+}
+function logout() { localStorage.removeItem('abs'); S = null; location.reload(); }
+
+function shell() {
+  $('#app').innerHTML = `<header><div><b>${esc(C.perusahaan)}</b><div style="opacity:.85;font-size:13px">${esc(S.user.nama)} · ${esc(S.user.jabatan)}</div></div><button class="ghost" onclick="logout()">Keluar</button></header>
+  <main id="v"></main><nav><button data-t="absen" onclick="go('absen')">📍<br>Absen</button><button data-t="dash" onclick="go('dash')">📊<br>Dashboard</button><button data-t="rekap" onclick="go('rekap')">📋<br>Rekap</button></nav>`;
+  go(tab);
+}
+function go(t) {
+  tab = t; clearInterval(timer);
+  document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.t === t));
+  ({ absen: vAbsen, dash: vDash, rekap: vRekap })[t]();
+}
+
+/* ---------- ABSEN ---------- */
+function vAbsen() {
+  $('#v').innerHTML = `<div class="card" style="text-align:center"><div class="clock" id="clk"></div><div id="dt" style="color:var(--m)"></div></div>
+  <div class="card"><div id="loc">Mencari lokasi…</div><button class="ghost" onclick="upLoc()">↻ Perbarui lokasi</button></div>
+  <div class="card"><div class="row"><button class="btn" id="bM" onclick="doAbsen('Masuk')">Absen Masuk</button><button class="btn out" id="bP" onclick="doAbsen('Pulang')">Absen Pulang</button></div>
+  <small id="sf">${C.selfie ? 'Foto selfie diminta saat absen.' : ''}</small></div>
+  <div class="card"><b>Absensi hari ini</b><div id="td">…</div></div><div id="inst"></div>${vendor()}`;
+  const tick = () => { const n = new Date(); $('#clk').textContent = n.toLocaleTimeString('id-ID', { hour12: false }); $('#dt').textContent = n.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
+  tick(); timer = setInterval(tick, 1000); upLoc(); loadToday(); showInstall();
+}
+function getLoc() {
+  return new Promise((ok, no) => navigator.geolocation ? navigator.geolocation.getCurrentPosition(
+    p => ok({ lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy }),
+    e => no(new Error(e.code === 1 ? 'Izin lokasi ditolak. Aktifkan izin lokasi untuk situs ini.' : 'Lokasi tidak tersedia, coba lagi.')),
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 0 }) : no(new Error('Perangkat tidak mendukung GPS')));
+}
+function dist(a, b, c, d) { const r = Math.PI / 180, x = (c - a) * r, y = (d - b) * r, h = Math.sin(x / 2) ** 2 + Math.cos(a * r) * Math.cos(c * r) * Math.sin(y / 2) ** 2; return 2 * 6371000 * Math.asin(Math.sqrt(h)); }
+async function upLoc() {
+  const el = $('#loc'); if (!el) return; el.textContent = 'Mencari lokasi…';
+  try {
+    pos = await getLoc(); const d = Math.round(dist(pos.lat, pos.lng, C.lat, C.lng)), inr = d <= C.radius;
+    el.innerHTML = `<span class="badge ${inr ? 'ok' : 'bad'}">${inr ? '✓ Dalam radius' : '✗ Di luar radius'}</span><div style="margin-top:6px">Jarak ke kantor: <b>${d} m</b> (maks ${C.radius} m)</div><small>Akurasi GPS ±${Math.round(pos.acc)} m</small>`;
+  } catch (e) { el.innerHTML = `<span class="badge bad">${esc(e.message)}</span>`; }
+}
+async function loadToday() {
+  try {
+    const r = await api('today'); if (!$('#td')) return;
+    $('#td').innerHTML = r.rows.length ? r.rows.map(x => `<div class="li"><span>${x.Jenis}</span><span>${x.Jam}</span><span class="badge ${x.Status === 'Terlambat' ? 'w' : 'ok'}">${x.Status}</span></div>`).join('') : '<small>Belum ada absensi hari ini.</small>';
+    const m = r.rows.some(x => x.Jenis === 'Masuk'), p = r.rows.some(x => x.Jenis === 'Pulang');
+    $('#bM').disabled = m; $('#bP').disabled = !m || p;
+  } catch (e) { toast(e.message, false); }
+}
+function takePhoto() {
+  return new Promise((res, rej) => {
+    const i = document.createElement('input'); i.type = 'file'; i.accept = 'image/*'; i.setAttribute('capture', 'user');
+    i.oncancel = () => rej(new Error('Foto selfie wajib diambil'));
+    i.onchange = () => {
+      const f = i.files[0]; if (!f) return rej(new Error('Foto selfie wajib diambil'));
+      const im = new Image(); im.onload = () => {
+        const k = Math.min(1, 480 / Math.max(im.width, im.height)), c = document.createElement('canvas');
+        c.width = im.width * k; c.height = im.height * k; c.getContext('2d').drawImage(im, 0, 0, c.width, c.height); res(c.toDataURL('image/jpeg', .7));
+      }; im.src = URL.createObjectURL(f);
+    }; i.click();
+  });
+}
+async function doAbsen(jenis) {
+  const bs = [$('#bM'), $('#bP')]; bs.forEach(b => b.disabled = true);
+  try {
+    const foto = C.selfie ? await takePhoto() : null;   // selfie dulu agar izin kamera tidak terblokir
+    toast('Mengambil lokasi…'); pos = await getLoc();
+    const r = await api('submit', { jenis, ...pos, foto });
+    toast(r.msg, r.ok);
+  } catch (e) { toast(e.message, false); }
+  upLoc(); loadToday();
+}
+window.addEventListener('beforeinstallprompt', e => { e.preventDefault(); deferred = e; showInstall(); });
+function showInstall() {
+  const el = $('#inst'); if (!el) return;
+  el.innerHTML = deferred ? `<button class="btn" style="width:100%;margin-bottom:14px" onclick="deferred.prompt()">📲 Pasang pintasan di layar utama</button>`
+    : `<small class="noprint">Tips: untuk pintasan di layar utama, buka menu browser → "Tambahkan ke layar utama" (iPhone: Bagikan → Add to Home Screen).</small>`;
+}
+
+/* ---------- DASHBOARD ---------- */
+async function vDash() {
+  $('#v').innerHTML = '<div class="card">Memuat…</div>';
+  try {
+    const r = await api('dash'); if (!r.ok) throw new Error(r.msg);
+    let h = `<div class="grid"><div class="stat"><small>Hadir bulan ini</small><b>${r.hadir}</b></div><div class="stat"><small>Terlambat bulan ini</small><b>${r.telat}</b></div></div>`;
+    if (r.admin) {
+      const sudah = r.hari.filter(x => x.masuk).length, tl = r.hari.filter(x => x.status === 'Terlambat').length, mx = Math.max(1, ...r.trend.map(x => x.n));
+      h += `<div class="grid"><div class="stat"><small>Sudah masuk hari ini</small><b>${sudah}/${r.hari.length}</b></div><div class="stat"><small>Belum hadir / terlambat</small><b>${r.hari.length - sudah} / ${tl}</b></div></div>
+      <div class="card"><b>Kehadiran 7 hari terakhir</b><div class="bars">${r.trend.map(x => `<div>${x.n}<i style="height:${x.n / mx * 80}px"></i>${x.d}</div>`).join('')}</div></div>
+      <div class="card"><b>Status karyawan hari ini</b><div class="tw"><table><tr><th>Nama</th><th>Masuk</th><th>Pulang</th><th>Status</th></tr>${r.hari.map(x => `<tr><td>${esc(x.nama)}</td><td>${x.masuk || '-'}</td><td>${x.pulang || '-'}</td><td><span class="badge ${x.status === 'Hadir' ? 'ok' : x.status === 'Terlambat' ? 'w' : 'bad'}">${x.status}</span></td></tr>`).join('')}</table></div></div>`;
+    }
+    $('#v').innerHTML = h + vendor();
+  } catch (e) { $('#v').innerHTML = `<div class="card"><span class="badge bad">${esc(e.message)}</span></div>`; }
+}
+
+/* ---------- REKAP ---------- */
+function vRekap() {
+  const n = new Date();
+  $('#v').innerHTML = `<div class="card noprint"><div class="row"><div><label>Dari</label><input type="date" id="f1" value="${iso(new Date(n.getFullYear(), n.getMonth(), 1))}"></div><div><label>Sampai</label><input type="date" id="f2" value="${iso(n)}"></div></div>
+  ${S.user.role === 'admin' ? '<label>Cari nama/email (opsional)</label><input id="fc">' : ''}
+  <div class="row"><button class="btn" onclick="loadRekap()">Tampilkan</button><button class="ghost" onclick="csv()">⬇ CSV</button><button class="ghost" onclick="window.print()">🖨 PDF</button></div></div>
+  <div class="card"><div class="tw" id="rk"><small>Pilih periode lalu tekan Tampilkan.</small></div></div>${vendor()}`;
+  loadRekap();
+}
+async function loadRekap() {
+  $('#rk').textContent = 'Memuat…';
+  try {
+    const r = await api('rekap', { from: $('#f1').value, to: $('#f2').value, cari: $('#fc') ? $('#fc').value : '' });
+    if (!r.ok) throw new Error(r.msg); rows = r.rows;
+    $('#rk').innerHTML = rows.length ? `<table><tr><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Jenis</th><th>Status</th><th>Jarak</th></tr>${rows.map(x => `<tr><td>${x.Tanggal}</td><td>${x.Jam}</td><td>${esc(x.Nama)}</td><td>${x.Jenis}</td><td>${x.Status}</td><td>${x['Jarak (m)']} m</td></tr>`).join('')}</table>` : '<small>Tidak ada data pada periode ini.</small>';
+  } catch (e) { $('#rk').innerHTML = `<span class="badge bad">${esc(e.message)}</span>`; }
+}
+function csv() {
+  if (!rows.length) return toast('Tampilkan data dulu', false);
+  const k = Object.keys(rows[0]).filter(x => x !== 'Foto' || S.user.role === 'admin');
+  const t = '\ufeff' + [k.join(','), ...rows.map(r => k.map(c => '"' + String(r[c]).replace(/"/g, '""') + '"').join(','))].join('\r\n');
+  const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([t], { type: 'text/csv' })); a.download = `rekap-absensi-${$('#f1').value}_${$('#f2').value}.csv`; a.click();
+}
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');
+S ? shell() : loginView();
+</script></body></html>
