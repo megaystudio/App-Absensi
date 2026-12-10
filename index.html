@@ -19,7 +19,7 @@ button{font:inherit;cursor:pointer}
 .btn:disabled{opacity:.4;cursor:not-allowed}
 .ghost{background:none;border:1px solid #c7d2fe;color:var(--p);border-radius:10px;padding:6px 12px;margin-top:8px}
 header .ghost{border-color:#ffffff88;color:#fff;margin:0}
-input{width:100%;font:inherit;padding:12px;border:1px solid #d1d5db;border-radius:12px;margin:4px 0 12px}
+input,select{width:100%;font:inherit;padding:12px;border:1px solid #d1d5db;border-radius:12px;margin:4px 0 12px}
 label{font-size:13px;color:var(--m)}
 .badge{display:inline-block;padding:2px 10px;border-radius:99px;font-size:12px;font-weight:700;background:#eef2ff;color:var(--p)}
 .badge.ok{background:#dcfce7;color:var(--ok)}.badge.bad{background:#fee2e2;color:var(--e)}.badge.w{background:#fef3c7;color:var(--w)}
@@ -118,7 +118,12 @@ async function loadToday() {
     const r = await api('today'); if (!$('#td')) return; if (!r.ok) throw new Error(r.msg);
     $('#td').innerHTML = r.rows.length ? r.rows.map(x => `<div class="li"><span>${x.Jenis}</span><span>${x.Jam}</span><span class="badge ${x.Status === 'Terlambat' || x.Status === 'Pulang Cepat' ? 'w' : 'ok'}">${x.Status}</span></div>`).join('') : '<small>Belum ada absensi hari ini.</small>';
     $('#bM').disabled = r.sudahMasuk; $('#bP').disabled = !r.bisaPulang;
-    $('#sh').innerHTML = `<span class="badge">Shift: ${esc(r.shift.nama)}</span> <small>${r.shift.libur ? 'Hari libur: seluruh jam kerja dihitung lembur' : esc(r.shift.mulai) + ' - ' + esc(r.shift.selesai)}</small>`;
+    if (r.pilihan && !r.sudahMasuk) {
+      $('#sh').innerHTML = r.pilihan.length ? `<label>Pilih shift Anda hari ini</label><select id="pil" onchange="localStorage.setItem('abs_shift', this.value)">${r.pilihan.map(x => `<option value="${esc(x.kode)}">${esc(x.nama)} (${esc(x.mulai)} - ${esc(x.selesai)})</option>`).join('')}</select>`
+        : '<span class="badge bad">Tidak ada shift yang sesuai jam sekarang. Hubungi admin.</span>';
+      const sv = localStorage.getItem('abs_shift'); if ($('#pil') && r.pilihan.some(x => x.kode === sv)) $('#pil').value = sv;
+      if (!r.pilihan.length) $('#bM').disabled = true;
+    } else $('#sh').innerHTML = `<span class="badge">Shift: ${esc(r.shift.nama)}</span> <small>${r.shift.libur ? 'Hari libur: seluruh jam kerja dihitung lembur' : esc(r.shift.mulai) + ' - ' + esc(r.shift.selesai)}</small>`;
   } catch (e) { toast(e.message, false); }
 }
 function takePhoto() {
@@ -139,7 +144,7 @@ async function doAbsen(jenis) {
   try {
     const foto = C.selfie ? await takePhoto() : null;   // selfie dulu agar izin kamera tidak terblokir
     toast('Mengambil lokasi…'); pos = await getLoc();
-    const r = await api('submit', { jenis, ...pos, foto });
+    const r = await api('submit', { jenis, ...pos, foto, shift: $('#pil') ? $('#pil').value : '' });
     toast(r.msg, r.ok);
   } catch (e) { toast(e.message, false); }
   upLoc(); loadToday();
