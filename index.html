@@ -49,6 +49,7 @@ const VENDOR = { nama: "Megay Studio", wa: "0819 1596 8790", email: "megi.hidaya
 /* ===================================== */
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const jm = m => Math.floor((m || 0) / 60) + 'j ' + ((m || 0) % 60) + 'm';
 const iso = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
 let S = JSON.parse(localStorage.getItem('abs') || 'null'), C = S && S.cfg, tab = 'absen', pos = null, deferred = null, timer = null, rows = [];
 const DEV = localStorage.getItem('abs_dev') || (() => { const v = (crypto.randomUUID ? crypto.randomUUID() : Date.now() + '' + Math.random()).replace(/[^a-z0-9]/gi, ''); localStorage.setItem('abs_dev', v); return v; })();
@@ -92,7 +93,7 @@ function go(t) {
 function vAbsen() {
   $('#v').innerHTML = `<div class="card" style="text-align:center"><div class="clock" id="clk"></div><div id="dt" style="color:var(--m)"></div></div>
   <div class="card"><div id="loc">Mencari lokasi…</div><button class="ghost" onclick="upLoc()">↻ Perbarui lokasi</button></div>
-  <div class="card"><div class="row"><button class="btn" id="bM" onclick="doAbsen('Masuk')">Absen Masuk</button><button class="btn out" id="bP" onclick="doAbsen('Pulang')">Absen Pulang</button></div>
+  <div class="card"><div id="sh" style="margin-bottom:12px"></div><div class="row"><button class="btn" id="bM" onclick="doAbsen('Masuk')">Absen Masuk</button><button class="btn out" id="bP" onclick="doAbsen('Pulang')">Absen Pulang</button></div>
   <small id="sf">${C.selfie ? 'Foto selfie diminta saat absen.' : ''}</small></div>
   <div class="card"><b>Absensi hari ini</b><div id="td">…</div></div><div id="inst"></div>${vendor()}`;
   const tick = () => { const n = new Date(); $('#clk').textContent = [n.getHours(), n.getMinutes(), n.getSeconds()].map(x => String(x).padStart(2, '0')).join(':'); $('#dt').textContent = n.toLocaleDateString('id-ID', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }); };
@@ -115,9 +116,9 @@ async function upLoc() {
 async function loadToday() {
   try {
     const r = await api('today'); if (!$('#td')) return; if (!r.ok) throw new Error(r.msg);
-    $('#td').innerHTML = r.rows.length ? r.rows.map(x => `<div class="li"><span>${x.Jenis}</span><span>${x.Jam}</span><span class="badge ${x.Status === 'Terlambat' ? 'w' : 'ok'}">${x.Status}</span></div>`).join('') : '<small>Belum ada absensi hari ini.</small>';
-    const m = r.rows.some(x => x.Jenis === 'Masuk'), p = r.rows.some(x => x.Jenis === 'Pulang');
-    $('#bM').disabled = m; $('#bP').disabled = !m || p;
+    $('#td').innerHTML = r.rows.length ? r.rows.map(x => `<div class="li"><span>${x.Jenis}</span><span>${x.Jam}</span><span class="badge ${x.Status === 'Terlambat' || x.Status === 'Pulang Cepat' ? 'w' : 'ok'}">${x.Status}</span></div>`).join('') : '<small>Belum ada absensi hari ini.</small>';
+    $('#bM').disabled = r.sudahMasuk; $('#bP').disabled = !r.bisaPulang;
+    $('#sh').innerHTML = `<span class="badge">Shift: ${esc(r.shift.nama)}</span> <small>${r.shift.libur ? 'Hari libur: seluruh jam kerja dihitung lembur' : esc(r.shift.mulai) + ' - ' + esc(r.shift.selesai)}</small>`;
   } catch (e) { toast(e.message, false); }
 }
 function takePhoto() {
@@ -173,7 +174,7 @@ async function vDash() {
   $('#v').innerHTML = '<div class="card">Memuat…</div>';
   try {
     const r = await api('dash'); if (!r.ok) throw new Error(r.msg);
-    let h = `<div class="grid"><div class="stat"><small>Hadir bulan ini</small><b>${r.hadir}</b></div><div class="stat"><small>Terlambat bulan ini</small><b>${r.telat}</b></div></div>`;
+    let h = `<div class="grid"><div class="stat"><small>Hadir bulan ini</small><b>${r.hadir}</b></div><div class="stat"><small>Terlambat bulan ini</small><b>${r.telat}</b></div></div><div class="grid"><div class="stat"><small>Lembur disetujui</small><b>${jm(r.lembur)}</b></div><div class="stat"><small>Lembur menunggu persetujuan</small><b>${jm(r.tunggu)}</b></div></div>`;
     if (r.admin) {
       const sudah = r.hari.filter(x => x.masuk).length, tl = r.hari.filter(x => x.status === 'Terlambat').length, mx = Math.max(1, ...r.trend.map(x => x.n));
       h += `<div class="grid"><div class="stat"><small>Sudah masuk hari ini</small><b>${sudah}/${r.hari.length}</b></div><div class="stat"><small>Belum hadir / terlambat</small><b>${r.hari.length - sudah} / ${tl}</b></div></div>
@@ -199,7 +200,7 @@ async function loadRekap() {
     const r = await api('rekap', { from: $('#f1').value, to: $('#f2').value, cari: $('#fc') ? $('#fc').value : '' });
     if (!r.ok) throw new Error(r.msg); rows = r.rows; const ad = S.user.role === 'admin', dv = {};
     rows.forEach(x => { if (x.Perangkat) (dv[x.Perangkat] = dv[x.Perangkat] || new Set()).add(x.Email.toLowerCase()); });
-    $('#rk').innerHTML = rows.length ? `<table><tr><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Jenis</th><th>Status</th><th>Jarak</th>${ad ? '<th>Perangkat</th>' : ''}</tr>${rows.map(x => `<tr><td>${x.Tanggal}</td><td>${x.Jam}</td><td>${esc(x.Nama)}</td><td>${x.Jenis}</td><td>${x.Status}</td><td>${x['Jarak (m)']} m</td>${ad ? `<td>${x.Perangkat || '-'}${dv[x.Perangkat] && dv[x.Perangkat].size > 1 ? ' <span class="badge bad">⚠ &gt;1 akun</span>' : ''}</td>` : ''}</tr>`).join('')}</table>` : '<small>Tidak ada data pada periode ini.</small>';
+    $('#rk').innerHTML = rows.length ? `<table><tr><th>Tanggal</th><th>Jam</th><th>Nama</th><th>Jenis</th><th>Status</th><th>Jarak</th><th>Shift</th><th>Lembur</th><th>Persetujuan</th>${ad ? '<th>Perangkat</th>' : ''}</tr>${rows.map(x => `<tr><td>${x.Tanggal}</td><td>${x.Jam}</td><td>${esc(x.Nama)}</td><td>${x.Jenis}</td><td>${x.Status}</td><td>${x['Jarak (m)']} m</td><td>${esc(x.Shift) || '-'}</td><td>${+x['Lembur (menit)'] ? jm(+x['Lembur (menit)']) : '-'}</td><td>${esc(x.Persetujuan) || '-'}</td>${ad ? `<td>${x.Perangkat || '-'}${dv[x.Perangkat] && dv[x.Perangkat].size > 1 ? ' <span class="badge bad">⚠ &gt;1 akun</span>' : ''}</td>` : ''}</tr>`).join('')}</table>` : '<small>Tidak ada data pada periode ini.</small>';
   } catch (e) { $('#rk').innerHTML = `<span class="badge bad">${esc(e.message)}</span>`; }
 }
 function csv() {
